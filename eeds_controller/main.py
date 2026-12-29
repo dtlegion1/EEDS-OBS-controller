@@ -1,4 +1,4 @@
-"""FastAPI application for the EEDS OBS + PTZ Controller."""
+"""FastAPI application for the EEDS camera hub and Auto Director."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ async def lifespan(_app: FastAPI):
     director = Director()
     await director.start()
     logger.info(
-        "EEDS controller ready on LAN/Tailscale. OBS target %s:%s demo=%s",
+        "EEDS camera hub ready on LAN/Tailscale. OBS target %s:%s demo=%s",
         director.settings.obs_host,
         director.settings.obs_port,
         director.demo,
@@ -40,52 +40,13 @@ async def lifespan(_app: FastAPI):
         await director.stop()
 
 
-app = FastAPI(title="EEDS OBS + PTZ Controller", lifespan=lifespan)
+app = FastAPI(title="EEDS Camera Hub", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
-class SceneBody(BaseModel):
-    sceneName: str
-
-
-class ToggleBody(BaseModel):
-    enabled: bool
-
-
-class ActiveBody(BaseModel):
-    active: bool
-
-
-class MuteBody(BaseModel):
-    inputName: str
-    muted: bool | None = None
-
-
-class VolumeBody(BaseModel):
-    inputName: str
-    volumeMul: float = Field(ge=0.0, le=1.0)
-
-
-class ColorBody(BaseModel):
-    sourceName: str
-    gamma: float | None = None
-    contrast: float | None = None
-    brightness: float | None = None
-    saturation: float | None = None
-    hue_shift: float | None = None
-    opacity: float | None = None
-
-
-class FilterToggleBody(BaseModel):
-    sourceName: str
-    enabled: bool
-    filterName: str | None = None
-
-
-class ColorPresetBody(BaseModel):
-    sourceName: str
-    presetName: str
-    settings: dict[str, Any] | None = None
+class TakeBody(BaseModel):
+    cameraId: str
+    preset: int | None = Field(default=None, ge=1, le=9)
 
 
 class PtzMoveBody(BaseModel):
@@ -117,13 +78,20 @@ class PtzHomeBody(BaseModel):
     cameraId: str
 
 
+class PresetLabelBody(BaseModel):
+    cameraId: str
+    number: int = Field(ge=1, le=9)
+    label: str
+
+
 class CamerasBody(BaseModel):
     cameras: list[dict[str, Any]]
 
 
 class AutoConfigBody(BaseModel):
-    intervalSeconds: int = 20
-    sceneNames: list[str] = []
+    minSeconds: int = 12
+    maxSeconds: int = 28
+    shots: list[dict[str, Any]] = []
 
 
 class SettingsBody(BaseModel):
@@ -177,111 +145,29 @@ async def obs_reconnect() -> dict[str, Any]:
     return director.public_state()["obs"]
 
 
-@app.post("/api/obs/scene/program")
-async def program_scene(body: SceneBody) -> dict[str, Any]:
-    _require_obs()
-    await director.set_program_scene(body.sceneName, manual=True)
-    return director.public_state()["obs"]
-
-
-@app.post("/api/obs/scene/preview")
-async def preview_scene(body: SceneBody) -> dict[str, Any]:
-    _require_obs()
-    await director.set_preview_scene(body.sceneName)
-    return director.public_state()["obs"]
-
-
-@app.post("/api/obs/studio-mode")
-async def studio_mode(body: ToggleBody) -> dict[str, Any]:
-    _require_obs()
-    await director.set_studio_mode(body.enabled)
-    return director.public_state()["obs"]
-
-
-@app.post("/api/obs/transition")
-async def transition() -> dict[str, Any]:
-    _require_obs()
-    await director.trigger_transition()
-    return director.public_state()["obs"]
-
-
-@app.post("/api/obs/stream")
-async def stream(body: ActiveBody) -> dict[str, Any]:
-    _require_obs()
-    await director.set_stream(body.active)
-    return director.public_state()["obs"]
-
-
-@app.post("/api/obs/record")
-async def record(body: ActiveBody) -> dict[str, Any]:
-    _require_obs()
-    await director.set_record(body.active)
-    return director.public_state()["obs"]
-
-
-@app.post("/api/obs/audio/mute")
-async def audio_mute(body: MuteBody) -> dict[str, Any]:
-    _require_obs()
-    await director.set_mute(body.inputName, body.muted)
-    return {"audio": director.public_state()["obs"]["audio"]}
-
-
-@app.post("/api/obs/audio/volume")
-async def audio_volume(body: VolumeBody) -> dict[str, Any]:
-    _require_obs()
-    await director.set_volume(body.inputName, body.volumeMul)
-    return {"audio": director.public_state()["obs"]["audio"]}
-
-
-@app.get("/api/obs/color")
-async def get_color(sourceName: str) -> dict[str, Any]:
-    _require_obs()
-    return await director.get_color(sourceName)
-
-
-@app.post("/api/obs/color")
-async def set_color(body: ColorBody) -> dict[str, Any]:
-    _require_obs()
-    values = body.model_dump(exclude_unset=True)
-    source = values.pop("sourceName")
-    return await director.set_color(source, values)
-
-
-@app.post("/api/obs/color/reset")
-async def reset_color(body: ColorPresetBody) -> dict[str, Any]:
-    _require_obs()
-    return await director.reset_color(body.sourceName)
-
-
-@app.post("/api/obs/filter/enabled")
-async def filter_enabled(body: FilterToggleBody) -> dict[str, Any]:
-    _require_obs()
-    return await director.set_filter_enabled(body.sourceName, body.enabled, body.filterName)
-
-
-@app.post("/api/obs/color/preset/save")
-async def save_color_preset(body: ColorPresetBody) -> dict[str, Any]:
-    _require_obs()
-    current = await director.get_color(body.sourceName)
-    settings = body.settings or current["settings"]
-    presets = director.save_color_preset(body.sourceName, body.presetName, settings)
-    current["presets"] = presets
-    return current
-
-
-@app.post("/api/obs/color/preset/recall")
-async def recall_color_preset(body: ColorPresetBody) -> dict[str, Any]:
+@app.post("/api/cameras/take")
+async def take_camera(body: TakeBody) -> dict[str, Any]:
     _require_obs()
     try:
-        return await director.recall_color_preset(body.sourceName, body.presetName)
+        return await director.take_camera(body.cameraId, body.preset, manual=True)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ConnectionError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.post("/api/cameras")
+async def save_cameras(body: CamerasBody) -> dict[str, Any]:
+    cameras = director.update_cameras(body.cameras)
+    await director.broadcast()
+    return {"cameras": cameras}
 
 
 @app.post("/api/ptz/select")
 async def ptz_select(body: PtzHomeBody) -> dict[str, Any]:
     director.selected_camera_id = body.cameraId
-    return director.public_state()["ptz"]
+    await director.broadcast()
+    return {"selectedCameraId": director.selected_camera_id}
 
 
 @app.post("/api/ptz/move")
@@ -324,6 +210,14 @@ async def ptz_preset(body: PtzPresetBody) -> dict[str, Any]:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
+@app.post("/api/ptz/preset/label")
+async def ptz_preset_label(body: PresetLabelBody) -> dict[str, Any]:
+    try:
+        return director.rename_preset(body.cameraId, body.number, body.label)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @app.post("/api/ptz/home")
 async def ptz_home(body: PtzHomeBody) -> dict[str, Any]:
     try:
@@ -334,16 +228,18 @@ async def ptz_home(body: PtzHomeBody) -> dict[str, Any]:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
-@app.post("/api/ptz/cameras")
-async def ptz_cameras(body: CamerasBody) -> dict[str, Any]:
-    cameras = director.update_cameras(body.cameras)
-    await director.broadcast()
-    return {"cameras": cameras}
+@app.get("/api/ptz/mock/{camera_id}")
+async def ptz_mock(camera_id: str) -> dict[str, Any]:
+    if not director.demo:
+        raise HTTPException(status_code=404, detail="Mock VISCA is only available in demo mode")
+    return director.mock_visca.snapshot(camera_id)
 
 
 @app.post("/api/auto/config")
 async def auto_config(body: AutoConfigBody) -> dict[str, Any]:
-    return director.update_auto_config(body.intervalSeconds, body.sceneNames)
+    result = director.update_auto_config(body.minSeconds, body.maxSeconds, body.shots)
+    await director.broadcast()
+    return result
 
 
 @app.post("/api/auto/enable")

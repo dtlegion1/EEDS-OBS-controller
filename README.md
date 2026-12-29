@@ -1,24 +1,21 @@
-# EEDS OBS + PTZ Controller
+# EEDS Camera Hub
 
-Broadcast director for **Église Évangélique Des Sanctifiés (EEDS)**. It runs on the Windows 11 streaming PC (`EEDSPC`) and can be opened from any phone, tablet, or computer on the church LAN or Tailscale.
+Camera control hub for **Église Évangélique Des Sanctifiés (EEDS)**. It sits alongside OBS on the Windows 11 streaming PC (`EEDSPC`) and can be opened from any phone, tablet, or computer on the church LAN or Tailscale.
 
-The app is a local Python server (FastAPI + uvicorn + websockets) with a dark, tablet-friendly web UI. There is no frontend build step and no paid dependency.
+OBS remains in charge of streaming, recording, audio, and filters. This app is the central place to see every camera, take a camera to program, drive the FoMaKo PTZ cameras, and run the Auto Director.
 
 ## What it controls
 
-- **OBS Studio** over WebSocket v5 (`ws://127.0.0.1:4455` by default, SHA-256 auth)
-  - Connection status and reconnect
-  - Stream / Record start-stop with live timers
-  - Dynamic scene grid (Program in red, Preview in green when Studio Mode is on)
-  - Studio Mode toggle and Transition
-  - Low-bandwidth camera preview strip (`GetSourceScreenshot`)
-  - Color Correction sliders, filter toggle, save/recall presets, reset to neutral
-  - Audio mixer mute and volume
+- **Camera cards** with a live OBS thumbnail, name, and on-air / preview state
+- **Takes** that switch OBS to the camera's mapped scene
 - **FoMaKo PTZ cameras** over VISCA-over-IP UDP 52381, with TCP 5678 and HTTP fallback
-  - Pre-seeded roster: PTZ 1 `192.168.1.152`, PTZ 2 `192.168.1.123`, PTZ 3 `192.168.1.253`
-  - Pan / tilt / zoom pad, speed, auto-focus, focus near/far
-  - Presets 1–9 with editable labels
-- **Safe Auto-Director**, off by default. Check at least two scenes for the automatic cycle. A manual scene click always switches OBS immediately and pauses cycling until **Resume Auto-Director**.
+  - PTZ 1 `192.168.1.152`, PTZ 2 `192.168.1.123`, PTZ 3 `192.168.1.253`
+  - RTSP reference URL `rtsp://<ip>:554/live/av0`
+  - Touch joystick, speed, zoom, focus, home, and named presets
+- **Fixed cameras** such as Back cam, Drum cam, and Floor cam: preview and Take only
+- **Auto Director**, off by default. Check at least two camera shots, set min/max shot times, and it will not cut to a PTZ camera while that camera is moving. A manual take pauses it until Resume. A speaker-detection hook is ready for later.
+
+Camera names, IPs, and OBS scene mapping are stored in `data/controller.json` and can be edited in Settings.
 
 ## Secrets
 
@@ -73,7 +70,7 @@ pip install -r requirements.txt
 pytest
 ```
 
-The suite covers OBS WebSocket v5 authentication and framing, the VISCA-over-IP command builder, the config loader, HTTP API routes, and Auto-Director pause behavior.
+The suite covers OBS WebSocket v5 authentication and framing, the VISCA-over-IP command builder, mock VISCA, the config loader, camera takes, and Auto Director pause and moving-camera rules.
 
 ## Project layout
 
