@@ -89,7 +89,7 @@ function renderDirector(data) {
         ).join("");
         preset = `<select data-cycle-preset-for="${escapeHtml(cam.id)}" ${shot ? "" : "disabled"}>${options}</select>`;
       }
-      return `<label class="cycle-item"><span><input type="checkbox" data-cycle-camera="${escapeHtml(cam.id)}" ${checked}/> ${escapeHtml(cam.name)}</span>${preset}</label>`;
+      return `<div class="cycle-item${shot ? " selected" : ""}"><button class="cycle-check" type="button" data-cycle-camera="${escapeHtml(cam.id)}" aria-pressed="${shot ? "true" : "false"}"><span class="box" aria-hidden="true"></span><span>${escapeHtml(cam.name)}</span></button>${preset}</div>`;
     }).join("");
   }
   const status = auto.status || "off";
@@ -232,16 +232,15 @@ function bindUi() {
     api("/api/cameras/take", { method: "POST", body: JSON.stringify({ cameraId: take.dataset.take }) }).catch((e) => toast(e.message));
   };
 
-  $("cycle-list").onchange = async (event) => {
-    const checkbox = event.target.closest("[data-cycle-camera]");
-    const presetSelect = event.target.closest("[data-cycle-preset-for]");
-    if (!checkbox && !presetSelect) return;
-    const cameraId = checkbox ? checkbox.dataset.cycleCamera : presetSelect.dataset.cyclePresetFor;
-    const item = (checkbox || presetSelect).closest(".cycle-item");
-    const checked = checkbox ? checkbox.checked : true;
+  $("cycle-list").addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-cycle-camera]");
+    if (!button) return;
+    const cameraId = button.getAttribute("data-cycle-camera");
+    const item = button.closest(".cycle-item");
+    const already = state.cycleShots.some((shot) => shot.cameraId === cameraId);
     const presetValue = item.querySelector("[data-cycle-preset-for]")?.value;
-    state.cycleShots = state.cycleShots.filter((item) => item.cameraId !== cameraId);
-    if (checked) state.cycleShots.push({ cameraId, preset: presetValue ? Number(presetValue) : null });
+    state.cycleShots = state.cycleShots.filter((shot) => shot.cameraId !== cameraId);
+    if (!already) state.cycleShots.push({ cameraId, preset: presetValue ? Number(presetValue) : null });
     state.cycleSignature = "";
     try {
       await api("/api/auto/config", {
@@ -250,7 +249,22 @@ function bindUi() {
       });
     } catch (err) { toast(err.message); }
     if (state.data) renderDirector(state.data);
-  };
+  });
+  $("cycle-list").addEventListener("change", async (event) => {
+    const presetSelect = event.target.closest("[data-cycle-preset-for]");
+    if (!presetSelect) return;
+    const cameraId = presetSelect.getAttribute("data-cycle-preset-for");
+    const presetValue = presetSelect.value;
+    state.cycleShots = state.cycleShots.map((shot) => shot.cameraId === cameraId ? { cameraId, preset: presetValue ? Number(presetValue) : null } : shot);
+    state.cycleSignature = "";
+    try {
+      await api("/api/auto/config", {
+        method: "POST",
+        body: JSON.stringify({ minSeconds: Number($("auto-min").value), maxSeconds: Number($("auto-max").value), shots: state.cycleShots }),
+      });
+    } catch (err) { toast(err.message); }
+    if (state.data) renderDirector(state.data);
+  });
 
   $("btn-director").onclick = async () => {
     try {
