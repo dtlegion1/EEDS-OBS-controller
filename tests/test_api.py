@@ -1,0 +1,72 @@
+from fastapi.testclient import TestClient
+
+from eeds_controller.main import app
+
+
+def test_health_and_ui():
+    with TestClient(app) as client:
+        health = client.get("/api/health")
+        assert health.status_code == 200
+        assert health.json()["ok"] is True
+        page = client.get("/")
+        assert page.status_code == 200
+        assert "Broadcast Director" in page.text
+
+
+def test_demo_obs_scene_stream_audio_color_and_settings():
+    with TestClient(app) as client:
+        state = client.get("/api/state").json()
+        assert state["obs"]["connected"] is True
+        assert "Wide" in state["obs"]["scenes"]
+        assert state["ptz"]["cameras"][0]["ip"] == "192.168.1.152"
+
+        switched = client.post("/api/obs/scene/program", json={"sceneName": "Pulpit"})
+        assert switched.status_code == 200
+        assert switched.json()["programScene"] == "Pulpit"
+
+        stream = client.post("/api/obs/stream", json={"active": True})
+        assert stream.status_code == 200
+        assert stream.json()["stream"]["active"] is True
+        client.post("/api/obs/stream", json={"active": False})
+
+        mute = client.post("/api/obs/audio/mute", json={"inputName": "Pulpit Mic", "muted": True})
+        assert mute.status_code == 200
+
+        color = client.post(
+            "/api/obs/color",
+            json={"sourceName": "PTZ 1", "gamma": 0.2, "contrast": -0.1},
+        )
+        assert color.status_code == 200
+        assert color.json()["settings"]["gamma"] == 0.2
+
+        reset = client.post("/api/obs/color/reset", json={"sourceName": "PTZ 1", "presetName": "neutral"})
+        assert reset.json()["settings"]["gamma"] == 0.0
+
+        settings = client.get("/api/settings").json()
+        assert "obsPassword" not in settings
+        assert settings["obsPasswordSet"] in {True, False}
+
+
+def test_ptz_routes_and_auto_director_pause():
+    with TestClient(app) as client:
+        move = client.post(
+            "/api/ptz/move",
+            json={"cameraId": "ptz1", "direction": "left", "panSpeed": 8, "tiltSpeed": 8},
+        )
+        assert move.status_code == 200
+        assert move.json()["ok"] is True
+
+        preset = client.post("/api/ptz/preset", json={"cameraId": "ptz2", "action": "recall", "number": 3})
+        assert preset.status_code == 200
+
+        cfg = client.post("/api/auto/config", json={"intervalSeconds": 20, "sceneNames": ["Wide", "Pulpit"]})
+        assert cfg.status_code == 200
+        enabled = client.post("/api/auto/enable")
+        assert enabled.json()["enabled"] is True
+
+        client.post("/api/obs/scene/program", json={"sceneName": "Choir"})
+        state = client.get("/api/state").json()
+        assert state["autoDirector"]["paused"] is True
+
+        bad = client.post("/api/ptz/preset", json={"cameraId": "ptz1", "action": "recall", "number": 12})
+        assert bad.status_code == 422
