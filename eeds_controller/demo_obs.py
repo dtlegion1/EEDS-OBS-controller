@@ -11,7 +11,21 @@ from eeds_controller.config import NEUTRAL_COLOR
 
 EventHandler = Callable[[str, dict[str, Any]], Awaitable[None] | None]
 
-DEMO_SCENES = ["Wide", "Pulpit", "Worship", "Choir", "Lyrics", "Pastor"]
+DEMO_SCENES = [
+    "ptz1",
+    "ptz2",
+    "choir",
+    "both cam",
+    "Drum cam",
+    "Drum cam2",
+    "Rear cam",
+    "powerpoint",
+    "Scene 2",
+    "star 1",
+    "stars",
+    "ch phone",
+    "dj phone",
+]
 DEMO_CAMERAS = ["PTZ 1", "PTZ 2", "PTZ 3"]
 DEMO_AUDIO = [
     {"inputName": "Pulpit Mic", "muted": False, "volumeDb": -6.0, "volumeMul": 0.50},
@@ -40,8 +54,8 @@ class DemoObsClient:
         self.obs_version = "demo"
         self.websocket_version = "5.demo"
         self._event_handler: EventHandler | None = None
-        self.program = "Wide"
-        self.preview = "Pulpit"
+        self.program = "both cam"
+        self.preview = "ptz1"
         self.studio_mode = True
         self.streaming = False
         self.recording = False

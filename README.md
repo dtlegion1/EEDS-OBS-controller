@@ -18,7 +18,7 @@ The app is a local Python server (FastAPI + uvicorn + websockets) with a dark, t
   - Pre-seeded roster: PTZ 1 `192.168.1.152`, PTZ 2 `192.168.1.123`, PTZ 3 `192.168.1.253`
   - Pan / tilt / zoom pad, speed, auto-focus, focus near/far
   - Presets 1–9 with editable labels
-- **Safe Auto-Director**, off by default. Optional cycling of selected scenes; any manual scene click pauses immediately.
+- **Safe Auto-Director**, off by default. Check at least two scenes for the automatic cycle. A manual scene click always switches OBS immediately and pauses cycling until **Resume Auto-Director**.
 
 ## Secrets
 
