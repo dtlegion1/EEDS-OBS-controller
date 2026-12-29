@@ -132,6 +132,8 @@ button.danger, .output-card.live button { background: #7a1d1d; border-color: #c4
 }
 .scene-btn.program .tag { color: #ffb3b3; }
 .scene-btn.preview .tag { color: #b6f0d0; }
+.scene-btn.in-cycle { box-shadow: inset 0 0 0 1px var(--gold); }
+.scene-btn .tag.cycle { color: var(--gold-2); }
 
 .preview-strip {
   display: grid;

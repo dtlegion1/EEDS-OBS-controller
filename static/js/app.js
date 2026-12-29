@@ -15,6 +15,7 @@ const state = {
   draggingVolume: false,
   autoSceneSelection: new Set(),
   autoSelectionReady: false,
+  autoSceneSignature: "",
 };
 
 const $ = (id) => document.getElementById(id);
@@ -57,6 +58,10 @@ function applyState(data) {
   if (!state.colorSource) {
     state.colorSource = data.color.sourceName || data.obs.cameras[0]?.inputName || null;
   }
+  if (!state.autoSelectionReady) {
+    (data.autoDirector?.sceneNames || []).forEach((name) => state.autoSceneSelection.add(name));
+    state.autoSelectionReady = true;
+  }
   renderStatus(data);
   renderScenes(data);
   renderPreviews(data);
@@ -90,9 +95,11 @@ function renderScenes(data) {
   grid.innerHTML = scenes.map((name) => {
     const program = name === data.obs.programScene;
     const preview = data.obs.studioMode && name === data.obs.previewScene;
-    const cls = ["scene-btn", program ? "program" : "", preview ? "preview" : ""].join(" ");
+    const inCycle = state.autoSceneSelection.has(name);
+    const cls = ["scene-btn", program ? "program" : "", preview ? "preview" : "", inCycle ? "in-cycle" : ""].join(" ");
     const tag = program ? "PROGRAM" : preview ? "PREVIEW" : "CUT";
-    return `<button class="${cls}" data-scene="${escapeHtml(name)}" type="button">${escapeHtml(name)}<span class="tag">${tag}</span></button>`;
+    const cycle = inCycle ? `<span class="tag cycle">IN CYCLE</span>` : "";
+    return `<button class="${cls}" data-scene="${escapeHtml(name)}" type="button">${escapeHtml(name)}<span class="tag">${tag}</span>${cycle}</button>`;
   }).join("") || `<p class="hint">No OBS scenes yet. Connect OBS to load the switcher.</p>`;
 }
 
@@ -191,14 +198,36 @@ function renderAuto(data) {
   $("auto-enabled").checked = !!auto.enabled;
   $("auto-interval").value = auto.intervalSeconds || 20;
   $("auto-interval-val").textContent = `${auto.intervalSeconds || 20}s`;
-  $("auto-scenes").innerHTML = scenes.map((name) => {
-    const checked = state.autoSceneSelection.has(name) ? "checked" : "";
-    return `<label class="auto-scene-check"><input type="checkbox" data-auto-scene="${escapeHtml(name)}" ${checked} /><span>${escapeHtml(name)}</span></label>`;
-  }).join("") || `<p class="hint">OBS scenes will appear here when connected.</p>`;
-  if (!auto.enabled) $("auto-status").textContent = "Manual control. Scene buttons switch OBS immediately.";
-  else if (auto.paused) $("auto-status").textContent = "Auto-Director paused after a manual scene click. Press Resume Auto-Director to continue cycling.";
-  else $("auto-status").textContent = `Cycling checked scenes · next switch in ${auto.remainingSeconds ?? "?"}s`;
+  const signature = scenes.join("\n") + "|" + selectedAutoScenes().slice().sort().join("\n");
+  if (signature !== state.autoSceneSignature) {
+    state.autoSceneSignature = signature;
+    $("auto-scenes").innerHTML = scenes.map((name) => {
+      const checked = state.autoSceneSelection.has(name) ? "checked" : "";
+      return `<label class="auto-scene-check"><input type="checkbox" data-auto-scene="${escapeHtml(name)}" ${checked} /><span>${escapeHtml(name)}</span></label>`;
+    }).join("") || `<p class="hint">OBS scenes will appear here when connected.</p>`;
+  }
+  const count = state.autoSceneSelection.size;
+  if (!auto.enabled) {
+    $("auto-status").textContent = count < 2
+      ? `Manual control. ${count} scene${count === 1 ? "" : "s"} checked for the cycle. Check at least two, then turn Auto-Switch on.`
+      : `Manual control. ${count} scenes checked for the cycle. Auto-Switch can be turned on.`;
+  } else if (auto.paused) {
+    $("auto-status").textContent = "Auto-Director paused after a manual scene click. Press Resume Auto-Director to continue cycling.";
+  } else {
+    $("auto-status").textContent = `Cycling ${count} checked scenes · next switch in ${auto.remainingSeconds ?? "?"}s`;
+  }
   $("btn-auto-resume").disabled = !(auto.enabled && auto.paused);
+}
+
+async function persistAutoCycle() {
+  const payload = await api("/api/auto/config", {
+    method: "POST",
+    body: JSON.stringify({
+      intervalSeconds: Number($("auto-interval").value),
+      sceneNames: selectedAutoScenes(),
+    }),
+  });
+  return payload;
 }
 
 function escapeHtml(value) {
@@ -372,18 +401,27 @@ function bindUi() {
   });
 
   $("auto-interval").oninput = (event) => { $("auto-interval-val").textContent = `${event.target.value}s`; };
-  $("auto-scenes").onchange = (event) => {
+  $("auto-scenes").onchange = async (event) => {
     const input = event.target.closest("[data-auto-scene]");
     if (!input) return;
     if (input.checked) state.autoSceneSelection.add(input.dataset.autoScene);
     else state.autoSceneSelection.delete(input.dataset.autoScene);
+    state.autoSceneSignature = "";
+    if (state.data) {
+      renderScenes(state.data);
+      renderAuto(state.data);
+    }
+    try {
+      await persistAutoCycle();
+      if (state.data?.autoDirector?.enabled && selectedAutoScenes().length < 2) {
+        await api("/api/auto/disable", { method: "POST" });
+        toast("Auto-Switch turned off because fewer than two cycle scenes are checked.");
+      }
+    } catch (err) { toast(err.message); }
   };
   $("btn-auto-save").onclick = async () => {
     try {
-      await api("/api/auto/config", {
-        method: "POST",
-        body: JSON.stringify({ intervalSeconds: Number($("auto-interval").value), sceneNames: selectedAutoScenes() }),
-      });
+      await persistAutoCycle();
       toast("Auto-Director cycle saved");
     } catch (err) { toast(err.message); }
   };
@@ -396,10 +434,7 @@ function bindUi() {
           toast("Check at least two scenes in the Auto-Director list, then turn Auto-Switch on. Scene buttons still switch OBS.");
           return;
         }
-        await api("/api/auto/config", {
-          method: "POST",
-          body: JSON.stringify({ intervalSeconds: Number($("auto-interval").value), sceneNames }),
-        });
+        await persistAutoCycle();
         await api("/api/auto/enable", { method: "POST" });
       } else {
         await api("/api/auto/disable", { method: "POST" });
