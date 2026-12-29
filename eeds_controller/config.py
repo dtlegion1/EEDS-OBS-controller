@@ -32,40 +32,47 @@ DEFAULT_PRESET_LABELS = {
     "9": "Pastor Close",
 }
 
+def rtsp_url_for(ip: str) -> str:
+    return f"rtsp://{ip}:554/live/av0"
+
+
+def _ptz_camera(camera_id: str, name: str, ip: str, scene: str) -> dict[str, Any]:
+    return {
+        "id": camera_id,
+        "name": name,
+        "kind": "ptz",
+        "ip": ip,
+        "rtspUrl": rtsp_url_for(ip),
+        "viscaId": 1,
+        "udpPort": 52381,
+        "tcpPort": 5678,
+        "httpPort": 80,
+        "obsScene": scene,
+        "obsSource": scene,
+        "presetLabels": dict(DEFAULT_PRESET_LABELS),
+    }
+
+
+def _fixed_camera(camera_id: str, name: str, scene: str) -> dict[str, Any]:
+    return {
+        "id": camera_id,
+        "name": name,
+        "kind": "fixed",
+        "ip": "",
+        "rtspUrl": "",
+        "obsScene": scene,
+        "obsSource": scene,
+        "presetLabels": {},
+    }
+
+
 DEFAULT_CAMERAS = [
-    {
-        "id": "ptz1",
-        "name": "PTZ 1",
-        "ip": "192.168.1.152",
-        "viscaId": 1,
-        "udpPort": 52381,
-        "tcpPort": 5678,
-        "httpPort": 80,
-        "obsSource": "PTZ 1",
-        "presetLabels": dict(DEFAULT_PRESET_LABELS),
-    },
-    {
-        "id": "ptz2",
-        "name": "PTZ 2",
-        "ip": "192.168.1.123",
-        "viscaId": 1,
-        "udpPort": 52381,
-        "tcpPort": 5678,
-        "httpPort": 80,
-        "obsSource": "PTZ 2",
-        "presetLabels": dict(DEFAULT_PRESET_LABELS),
-    },
-    {
-        "id": "ptz3",
-        "name": "PTZ 3",
-        "ip": "192.168.1.253",
-        "viscaId": 1,
-        "udpPort": 52381,
-        "tcpPort": 5678,
-        "httpPort": 80,
-        "obsSource": "PTZ 3",
-        "presetLabels": dict(DEFAULT_PRESET_LABELS),
-    },
+    _ptz_camera("ptz1", "PTZ 1", "192.168.1.152", "ptz1"),
+    _ptz_camera("ptz2", "PTZ 2", "192.168.1.123", "ptz2"),
+    _ptz_camera("ptz3", "PTZ 3", "192.168.1.253", "ptz3"),
+    _fixed_camera("back", "Back cam", "back cam"),
+    _fixed_camera("drum", "Drum cam", "Drum cam"),
+    _fixed_camera("floor", "Floor cam", "floor cam"),
 ]
 
 NEUTRAL_COLOR = {
@@ -96,8 +103,9 @@ def default_runtime_config() -> dict[str, Any]:
         "colorPresets": {},
         "autoDirector": {
             "enabled": False,
-            "intervalSeconds": 20,
-            "sceneNames": [],
+            "minSeconds": 12,
+            "maxSeconds": 28,
+            "shots": [],
         },
         "previewIntervalMs": 1500,
         "viscaFraming": "sony",
@@ -205,12 +213,21 @@ def load_runtime_config(path: Path = RUNTIME_CONFIG_PATH) -> dict[str, Any]:
             config.update({k: v for k, v in saved.items() if k != "obsPassword"})
             if isinstance(saved.get("cameras"), list) and saved["cameras"]:
                 config["cameras"] = saved["cameras"]
+                known = {camera.get("id") for camera in config["cameras"]}
+                for camera in DEFAULT_CAMERAS:
+                    if camera["id"] not in known:
+                        config["cameras"].append(deepcopy(camera))
             if isinstance(saved.get("colorPresets"), dict):
                 config["colorPresets"] = saved["colorPresets"]
             if isinstance(saved.get("autoDirector"), dict):
                 merged = default_runtime_config()["autoDirector"]
                 merged.update(saved["autoDirector"])
                 merged["enabled"] = False  # always start in manual control
+                if not merged.get("shots") and saved["autoDirector"].get("sceneNames"):
+                    merged["shots"] = [
+                        {"cameraId": name, "preset": None}
+                        for name in saved["autoDirector"]["sceneNames"]
+                    ]
                 config["autoDirector"] = merged
     return config
 

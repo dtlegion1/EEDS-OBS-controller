@@ -11,22 +11,8 @@ from eeds_controller.config import NEUTRAL_COLOR
 
 EventHandler = Callable[[str, dict[str, Any]], Awaitable[None] | None]
 
-DEMO_SCENES = [
-    "ptz1",
-    "ptz2",
-    "choir",
-    "both cam",
-    "Drum cam",
-    "Drum cam2",
-    "Rear cam",
-    "powerpoint",
-    "Scene 2",
-    "star 1",
-    "stars",
-    "ch phone",
-    "dj phone",
-]
-DEMO_CAMERAS = ["PTZ 1", "PTZ 2", "PTZ 3"]
+DEMO_SCENES = ["ptz1", "ptz2", "ptz3", "back cam", "Drum cam", "floor cam"]
+DEMO_CAMERAS = ["ptz1", "ptz2", "ptz3", "back cam", "Drum cam", "floor cam"]
 DEMO_AUDIO = [
     {"inputName": "Pulpit Mic", "muted": False, "volumeDb": -6.0, "volumeMul": 0.50},
     {"inputName": "Choir Mics", "muted": False, "volumeDb": -10.0, "volumeMul": 0.32},
@@ -54,8 +40,8 @@ class DemoObsClient:
         self.obs_version = "demo"
         self.websocket_version = "5.demo"
         self._event_handler: EventHandler | None = None
-        self.program = "both cam"
-        self.preview = "ptz1"
+        self.program = "ptz1"
+        self.preview = "Drum cam"
         self.studio_mode = True
         self.streaming = False
         self.recording = False
@@ -240,7 +226,14 @@ class DemoObsClient:
             return {}
         if request_type == "GetSourceScreenshot":
             source = data.get("sourceName") or "Program"
-            colors = {"PTZ 1": "#1d4e89", "PTZ 2": "#7a2e2e", "PTZ 3": "#2e6b4f", "Wide": "#243044"}
+            colors = {
+                "ptz1": "#1d4e89",
+                "ptz2": "#7a2e2e",
+                "ptz3": "#2e6b4f",
+                "back cam": "#3d4a2e",
+                "Drum cam": "#4a3a1d",
+                "floor cam": "#2e3d4a",
+            }
             image = _placeholder_jpeg(source, colors.get(source, "#243044"))
             return {"imageData": image}
         raise RuntimeError(f"Demo OBS does not implement {request_type}")

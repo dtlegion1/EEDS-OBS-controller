@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#07090c" />
-  <title>EEDS OBS + PTZ Controller</title>
+  <title>EEDS Camera Hub</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/static/css/styles.css" />
 </head>
@@ -13,137 +13,68 @@
     <div class="brand">
       <div class="brand-mark">EEDS</div>
       <div>
-        <h1>Broadcast Director</h1>
-        <p>Église Évangélique Des Sanctifiés</p>
+        <h1>Camera Hub</h1>
+        <p>Works alongside OBS</p>
       </div>
     </div>
     <div class="status-cluster">
       <div class="pill" id="obs-pill"><span class="dot"></span><span id="obs-status">OBS offline</span></div>
+      <div class="onair" id="onair-status">Program: —</div>
+      <div class="director-pill" id="director-pill">Director OFF</div>
       <button class="ghost" id="btn-reconnect" type="button">Reconnect</button>
-      <div class="output-card" id="stream-card">
-        <div>
-          <span class="label">STREAM</span>
-          <strong id="stream-timer">00:00:00</strong>
-        </div>
-        <button id="btn-stream" type="button">Start Stream</button>
-      </div>
-      <div class="output-card" id="record-card">
-        <div>
-          <span class="label">RECORD</span>
-          <strong id="record-timer">00:00:00</strong>
-        </div>
-        <button id="btn-record" type="button">Start Record</button>
-      </div>
       <button class="ghost" id="btn-settings" type="button">Settings</button>
     </div>
   </header>
 
-  <main class="layout">
-    <section class="panel scenes-panel">
-      <div class="panel-head">
-        <h2>Scenes</h2>
-        <div class="row gap">
-          <label class="switch">
-            <input type="checkbox" id="studio-mode" />
-            <span>Studio Mode</span>
-          </label>
-          <button id="btn-transition" type="button">Transition</button>
-        </div>
+  <main>
+    <section class="director-bar" id="director-bar">
+      <div>
+        <strong id="director-title">Auto Director OFF</strong>
+        <p class="hint" id="director-status">Manual camera takes. Check at least two shots to enable the director.</p>
       </div>
-      <div id="scene-grid" class="scene-grid"></div>
+      <div class="director-controls">
+        <label>Min shot <input id="auto-min" type="number" min="5" max="120" value="12" /> s</label>
+        <label>Max shot <input id="auto-max" type="number" min="5" max="180" value="28" /> s</label>
+        <button id="btn-director" type="button">Turn Director ON</button>
+        <button id="btn-resume" type="button" disabled>Resume</button>
+      </div>
+      <div id="cycle-list" class="cycle-list"></div>
     </section>
 
-    <section class="panel preview-panel">
-      <div class="panel-head">
-        <h2>Camera Previews</h2>
-        <span class="hint">Low-bandwidth OBS thumbnails</span>
-      </div>
-      <div id="preview-strip" class="preview-strip"></div>
-    </section>
+    <section class="camera-grid" id="camera-grid"></section>
 
-    <section class="panel ptz-panel">
+    <section class="panel ptz-panel" id="ptz-panel" hidden>
       <div class="panel-head">
-        <h2>FoMaKo PTZ</h2>
-        <div id="camera-tabs" class="tabs"></div>
+        <h2 id="ptz-title">PTZ controls</h2>
+        <span class="hint" id="ptz-moving"></span>
       </div>
       <div class="ptz-body">
-        <div class="ptz-left">
-          <div class="pad" id="ptz-pad">
-            <button data-dir="upleft" type="button">↖</button>
-            <button data-dir="up" type="button">↑</button>
-            <button data-dir="upright" type="button">↗</button>
-            <button data-dir="left" type="button">←</button>
-            <button data-dir="stop" class="stop" type="button">■</button>
-            <button data-dir="right" type="button">→</button>
-            <button data-dir="downleft" type="button">↙</button>
-            <button data-dir="down" type="button">↓</button>
-            <button data-dir="downright" type="button">↘</button>
+        <div class="joystick-wrap">
+          <div class="joystick" id="joystick" aria-label="Pan and tilt joystick">
+            <div class="knob" id="joystick-knob"></div>
           </div>
           <label class="slider-row">Speed <input id="ptz-speed" type="range" min="1" max="18" value="8" /><span id="ptz-speed-val">8</span></label>
-          <div class="row gap wrap">
-            <button data-zoom="in" class="hold-zoom" type="button">Zoom In</button>
-            <button data-zoom="out" class="hold-zoom" type="button">Zoom Out</button>
-            <button id="btn-home" type="button">Home</button>
-          </div>
-          <div class="row gap wrap">
-            <button id="btn-af" type="button">Auto-Focus</button>
-            <button data-focus="near" class="hold-focus" type="button">Focus Near</button>
-            <button data-focus="far" class="hold-focus" type="button">Focus Far</button>
-          </div>
         </div>
-        <div class="ptz-right">
+        <div class="ptz-actions">
+          <button data-zoom="in" class="hold-zoom" type="button">Zoom In</button>
+          <button data-zoom="out" class="hold-zoom" type="button">Zoom Out</button>
+          <button id="btn-home" type="button">Home</button>
+          <button id="btn-af" type="button">Auto-Focus</button>
+          <button data-focus="near" class="hold-focus" type="button">Focus Near</button>
+          <button data-focus="far" class="hold-focus" type="button">Focus Far</button>
+        </div>
+        <div>
           <div class="panel-head tight">
-            <h3>Presets 1–9</h3>
+            <h3>Presets</h3>
             <label class="switch"><input type="checkbox" id="preset-save-mode" /><span>Save mode</span></label>
           </div>
           <div id="preset-grid" class="preset-grid"></div>
-          <p class="hint" id="ptz-status">Select a camera, then hold a direction to move.</p>
+          <label class="slider-row">Rename selected preset
+            <input id="preset-label" type="text" maxlength="24" placeholder="Preset name" />
+          </label>
+          <button id="btn-rename-preset" type="button">Save preset name</button>
+          <p class="hint" id="ptz-status">Drag the joystick to move. Release to stop.</p>
         </div>
-      </div>
-    </section>
-
-    <section class="panel color-panel">
-      <div class="panel-head">
-        <h2>Color Correction</h2>
-        <select id="color-source"></select>
-      </div>
-      <div class="row gap wrap">
-        <label class="switch"><input type="checkbox" id="color-enabled" /><span>Filter enabled</span></label>
-        <button id="btn-neutral" type="button">Reset to Neutral</button>
-      </div>
-      <div id="color-sliders" class="color-sliders"></div>
-      <div class="preset-save-row">
-        <input id="color-preset-name" type="text" maxlength="32" placeholder="Preset name" />
-        <button id="btn-save-color" type="button">Save Preset</button>
-      </div>
-      <div id="color-presets" class="chip-row"></div>
-    </section>
-
-    <section class="panel audio-panel">
-      <div class="panel-head">
-        <h2>Audio Mixer</h2>
-      </div>
-      <div id="audio-mixer" class="audio-mixer"></div>
-    </section>
-
-    <section class="panel auto-panel">
-      <div class="panel-head">
-        <h2>Safe Auto-Director</h2>
-        <span class="hint">Optional. Scene buttons above always switch OBS immediately.</span>
-      </div>
-      <div class="auto-body">
-        <p class="hint">Check at least two scenes to include in the automatic cycle. These checkboxes do not switch OBS.</p>
-        <div id="auto-scenes" class="auto-scene-list"></div>
-        <label class="switch">
-          <input type="checkbox" id="auto-enabled" />
-          <span>Auto-Switch</span>
-        </label>
-        <label class="slider-row">Interval <input id="auto-interval" type="range" min="15" max="45" value="20" /><span id="auto-interval-val">20s</span></label>
-        <div class="row gap">
-          <button id="btn-auto-save" type="button">Save cycle</button>
-          <button id="btn-auto-resume" type="button">Resume Auto-Director</button>
-        </div>
-        <p class="hint" id="auto-status">Manual control</p>
       </div>
     </section>
   </main>
@@ -151,18 +82,14 @@
   <dialog id="settings-dialog">
     <form method="dialog" id="settings-form">
       <h2>Settings</h2>
-      <p class="hint">On EEDSPC the controller reads OBS WebSocket settings from the local OBS plugin config. Overrides stay on this PC and are never committed.</p>
-      <label>OBS host <input name="obsHost" id="set-host" /></label>
-      <label>OBS port <input name="obsPort" id="set-port" type="number" /></label>
-      <label>OBS password <input name="obsPassword" id="set-password" type="password" placeholder="Leave blank to keep current" /></label>
-      <label>VISCA framing
-        <select id="set-framing">
-          <option value="sony">Sony VISCA-over-IP (UDP 52381)</option>
-          <option value="raw">Raw VISCA</option>
-        </select>
-      </label>
-      <h3>PTZ camera roster</h3>
-      <div id="roster-editor"></div>
+      <p class="hint">OBS stays in charge of streaming. This hub only switches the mapped camera scene and controls PTZ cameras.</p>
+      <label>OBS host <input id="set-host" /></label>
+      <label>OBS port <input id="set-port" type="number" /></label>
+      <label>OBS password <input id="set-password" type="password" placeholder="Leave blank to keep current" /></label>
+      <h3>Cameras</h3>
+      <p class="hint">Map each camera to its OBS scene. PTZ cameras also need an IP address.</p>
+      <div id="camera-editor"></div>
+      <button id="btn-add-camera" type="button">Add camera</button>
       <div class="row gap end dialog-actions">
         <button value="cancel" class="ghost" type="submit">Close</button>
         <button id="btn-save-settings" value="save" type="submit">Save</button>
