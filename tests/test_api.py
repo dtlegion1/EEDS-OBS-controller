@@ -106,5 +106,6 @@ def test_auto_director_setup_error_does_not_block_manual_scene_switch():
         client.post("/api/auto/disable")
 
         page = client.get("/").text
-        assert "Check at least two scenes to include in the automatic cycle" in page
+        assert "Click a scene to check it for the automatic cycle" in page
         assert "These checkboxes do not switch OBS" in page
+        assert "auto-scene-check" in client.get("/static/js/app.js").text

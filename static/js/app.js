@@ -202,8 +202,10 @@ function renderAuto(data) {
   if (signature !== state.autoSceneSignature) {
     state.autoSceneSignature = signature;
     $("auto-scenes").innerHTML = scenes.map((name) => {
-      const checked = state.autoSceneSelection.has(name) ? "checked" : "";
-      return `<label class="auto-scene-check"><input type="checkbox" data-auto-scene="${escapeHtml(name)}" ${checked} /><span>${escapeHtml(name)}</span></label>`;
+      const selected = state.autoSceneSelection.has(name);
+      const checked = selected ? "checked" : "";
+      const selectedClass = selected ? " selected" : "";
+      return `<button class="auto-scene-check${selectedClass}" type="button" data-auto-scene="${escapeHtml(name)}" aria-pressed="${selected ? "true" : "false"}"><span class="box" aria-hidden="true"></span><span class="name">${escapeHtml(name)}</span></button>`;
     }).join("") || `<p class="hint">OBS scenes will appear here when connected.</p>`;
   }
   const count = state.autoSceneSelection.size;
@@ -401,11 +403,14 @@ function bindUi() {
   });
 
   $("auto-interval").oninput = (event) => { $("auto-interval-val").textContent = `${event.target.value}s`; };
-  $("auto-scenes").onchange = async (event) => {
-    const input = event.target.closest("[data-auto-scene]");
-    if (!input) return;
-    if (input.checked) state.autoSceneSelection.add(input.dataset.autoScene);
-    else state.autoSceneSelection.delete(input.dataset.autoScene);
+  $("auto-scenes").addEventListener("click", async (event) => {
+    const chip = event.target.closest("[data-auto-scene]");
+    if (!chip) return;
+    event.preventDefault();
+    const name = chip.getAttribute("data-auto-scene");
+    if (!name) return;
+    if (state.autoSceneSelection.has(name)) state.autoSceneSelection.delete(name);
+    else state.autoSceneSelection.add(name);
     state.autoSceneSignature = "";
     if (state.data) {
       renderScenes(state.data);
@@ -418,7 +423,7 @@ function bindUi() {
         toast("Auto-Switch turned off because fewer than two cycle scenes are checked.");
       }
     } catch (err) { toast(err.message); }
-  };
+  });
   $("btn-auto-save").onclick = async () => {
     try {
       await persistAutoCycle();
