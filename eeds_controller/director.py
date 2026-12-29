@@ -348,12 +348,19 @@ class Director:
     async def set_program_scene(self, scene_name: str, manual: bool = True) -> None:
         if manual:
             self.auto.note_manual_scene()
+        # Manual takes always change Program so the live output switches immediately,
+        # including when Studio Mode is on. Auto-Director may preview-then-transition.
         studio = self.snapshot["obs"].get("studioMode")
         if studio and not manual:
             await self.obs.request("SetCurrentPreviewScene", {"sceneName": scene_name})
             await self.obs.request("TriggerStudioModeTransition")
         else:
             await self.obs.request("SetCurrentProgramScene", {"sceneName": scene_name})
+            if manual and studio:
+                try:
+                    await self.obs.request("SetCurrentPreviewScene", {"sceneName": scene_name})
+                except Exception:
+                    pass
         await self.refresh_state()
 
     async def set_preview_scene(self, scene_name: str) -> None:

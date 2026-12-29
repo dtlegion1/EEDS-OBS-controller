@@ -26,5 +26,6 @@ def test_auto_director_requires_two_scenes():
     try:
         director.enable()
         assert False, "expected ValueError"
-    except ValueError:
-        pass
+    except ValueError as exc:
+        assert "Check at least two scenes" in str(exc)
+        assert "Scene buttons still switch OBS" in str(exc)

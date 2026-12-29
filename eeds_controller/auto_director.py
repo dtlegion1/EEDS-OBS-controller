@@ -58,7 +58,9 @@ class AutoDirector:
 
     def enable(self) -> None:
         if len(self.scene_names) < 2:
-            raise ValueError("Select at least two scenes for Auto-Director")
+            raise ValueError(
+                "Check at least two scenes in the Auto-Director list, then turn Auto-Switch on. Scene buttons still switch OBS."
+            )
         self.enabled = True
         self.paused = False
         self.last_reason = "enabled"

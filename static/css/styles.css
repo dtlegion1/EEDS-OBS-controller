@@ -201,6 +201,23 @@ button.danger, .output-card.live button { background: #7a1d1d; border-color: #c4
 .audio-row input[type="range"] { width: 100%; }
 
 .auto-body { display: grid; gap: 0.55rem; }
+.auto-scene-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 0.45rem;
+}
+.auto-scene-check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0.4rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-2);
+  color: var(--text);
+}
+.auto-scene-check input { width: 18px; height: 18px; }
 .switch { display: flex; align-items: center; gap: 0.4rem; color: var(--muted); }
 
 dialog {

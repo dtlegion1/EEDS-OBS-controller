@@ -13,6 +13,8 @@ const state = {
   colorSource: null,
   draggingColor: false,
   draggingVolume: false,
+  autoSceneSelection: new Set(),
+  autoSelectionReady: false,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -172,19 +174,30 @@ function renderAudio(data) {
   `).join("") || `<p class="hint">Audio inputs appear when OBS is connected.</p>`;
 }
 
+function selectedAutoScenes() {
+  return [...state.autoSceneSelection];
+}
+
 function renderAuto(data) {
   const auto = data.autoDirector || {};
+  const scenes = data.obs.scenes || [];
+  if (!state.autoSelectionReady) {
+    (auto.sceneNames || []).forEach((name) => state.autoSceneSelection.add(name));
+    state.autoSelectionReady = true;
+  }
+  for (const name of [...state.autoSceneSelection]) {
+    if (!scenes.includes(name)) state.autoSceneSelection.delete(name);
+  }
   $("auto-enabled").checked = !!auto.enabled;
   $("auto-interval").value = auto.intervalSeconds || 20;
   $("auto-interval-val").textContent = `${auto.intervalSeconds || 20}s`;
-  const selected = new Set(auto.sceneNames || []);
-  $("auto-scenes").innerHTML = (data.obs.scenes || []).map((name) => {
-    const active = selected.has(name) ? "active" : "";
-    return `<button class="chip ${active}" data-auto-scene="${escapeHtml(name)}" type="button">${escapeHtml(name)}</button>`;
-  }).join("");
-  if (!auto.enabled) $("auto-status").textContent = "Manual control";
-  else if (auto.paused) $("auto-status").textContent = "Paused after a manual scene click. Press Resume to continue.";
-  else $("auto-status").textContent = `Cycling · next switch in ${auto.remainingSeconds ?? "?"}s`;
+  $("auto-scenes").innerHTML = scenes.map((name) => {
+    const checked = state.autoSceneSelection.has(name) ? "checked" : "";
+    return `<label class="auto-scene-check"><input type="checkbox" data-auto-scene="${escapeHtml(name)}" ${checked} /><span>${escapeHtml(name)}</span></label>`;
+  }).join("") || `<p class="hint">OBS scenes will appear here when connected.</p>`;
+  if (!auto.enabled) $("auto-status").textContent = "Manual control. Scene buttons switch OBS immediately.";
+  else if (auto.paused) $("auto-status").textContent = "Auto-Director paused after a manual scene click. Press Resume Auto-Director to continue cycling.";
+  else $("auto-status").textContent = `Cycling checked scenes · next switch in ${auto.remainingSeconds ?? "?"}s`;
   $("btn-auto-resume").disabled = !(auto.enabled && auto.paused);
 }
 
@@ -233,9 +246,9 @@ function bindUi() {
     const button = event.target.closest("[data-scene]");
     if (!button) return;
     const sceneName = button.dataset.scene;
-    const studio = state.data?.obs.studioMode;
-    const path = studio ? "/api/obs/scene/preview" : "/api/obs/scene/program";
-    api(path, { method: "POST", body: JSON.stringify({ sceneName }) }).catch((e) => toast(e.message));
+    // Always take the scene live. Studio Mode preview-only clicks left Program unchanged.
+    api("/api/obs/scene/program", { method: "POST", body: JSON.stringify({ sceneName }) })
+      .catch((e) => toast(e.message));
   };
 
   $("preview-strip").onclick = (event) => {
@@ -359,17 +372,17 @@ function bindUi() {
   });
 
   $("auto-interval").oninput = (event) => { $("auto-interval-val").textContent = `${event.target.value}s`; };
-  $("auto-scenes").onclick = (event) => {
-    const button = event.target.closest("[data-auto-scene]");
-    if (!button) return;
-    button.classList.toggle("active");
+  $("auto-scenes").onchange = (event) => {
+    const input = event.target.closest("[data-auto-scene]");
+    if (!input) return;
+    if (input.checked) state.autoSceneSelection.add(input.dataset.autoScene);
+    else state.autoSceneSelection.delete(input.dataset.autoScene);
   };
   $("btn-auto-save").onclick = async () => {
-    const sceneNames = [...$("auto-scenes").querySelectorAll(".chip.active")].map((el) => el.dataset.autoScene);
     try {
       await api("/api/auto/config", {
         method: "POST",
-        body: JSON.stringify({ intervalSeconds: Number($("auto-interval").value), sceneNames }),
+        body: JSON.stringify({ intervalSeconds: Number($("auto-interval").value), sceneNames: selectedAutoScenes() }),
       });
       toast("Auto-Director cycle saved");
     } catch (err) { toast(err.message); }
@@ -377,7 +390,12 @@ function bindUi() {
   $("auto-enabled").onchange = async (event) => {
     try {
       if (event.target.checked) {
-        const sceneNames = [...$("auto-scenes").querySelectorAll(".chip.active")].map((el) => el.dataset.autoScene);
+        const sceneNames = selectedAutoScenes();
+        if (sceneNames.length < 2) {
+          event.target.checked = false;
+          toast("Check at least two scenes in the Auto-Director list, then turn Auto-Switch on. Scene buttons still switch OBS.");
+          return;
+        }
         await api("/api/auto/config", {
           method: "POST",
           body: JSON.stringify({ intervalSeconds: Number($("auto-interval").value), sceneNames }),

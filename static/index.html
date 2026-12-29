@@ -129,18 +129,19 @@
     <section class="panel auto-panel">
       <div class="panel-head">
         <h2>Safe Auto-Director</h2>
-        <span class="hint">Off by default. Manual scene clicks pause cycling immediately.</span>
+        <span class="hint">Optional. Scene buttons above always switch OBS immediately.</span>
       </div>
       <div class="auto-body">
+        <p class="hint">Check at least two scenes to include in the automatic cycle. These checkboxes do not switch OBS.</p>
+        <div id="auto-scenes" class="auto-scene-list"></div>
         <label class="switch">
           <input type="checkbox" id="auto-enabled" />
           <span>Auto-Switch</span>
         </label>
         <label class="slider-row">Interval <input id="auto-interval" type="range" min="15" max="45" value="20" /><span id="auto-interval-val">20s</span></label>
-        <div id="auto-scenes" class="chip-row"></div>
         <div class="row gap">
           <button id="btn-auto-save" type="button">Save cycle</button>
-          <button id="btn-auto-resume" type="button">Resume</button>
+          <button id="btn-auto-resume" type="button">Resume Auto-Director</button>
         </div>
         <p class="hint" id="auto-status">Manual control</p>
       </div>

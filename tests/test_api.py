@@ -64,9 +64,35 @@ def test_ptz_routes_and_auto_director_pause():
         enabled = client.post("/api/auto/enable")
         assert enabled.json()["enabled"] is True
 
-        client.post("/api/obs/scene/program", json={"sceneName": "Choir"})
+        switched = client.post("/api/obs/scene/program", json={"sceneName": "Choir"})
+        assert switched.status_code == 200
+        assert switched.json()["programScene"] == "Choir"
         state = client.get("/api/state").json()
+        assert state["obs"]["programScene"] == "Choir"
+        assert state["autoDirector"]["enabled"] is True
         assert state["autoDirector"]["paused"] is True
+
+        resumed = client.post("/api/auto/resume")
+        assert resumed.status_code == 200
+        assert resumed.json()["paused"] is False
 
         bad = client.post("/api/ptz/preset", json={"cameraId": "ptz1", "action": "recall", "number": 12})
         assert bad.status_code == 422
+
+
+def test_auto_director_setup_error_does_not_block_manual_scene_switch():
+    with TestClient(app) as client:
+        client.post("/api/auto/disable")
+        client.post("/api/auto/config", json={"intervalSeconds": 20, "sceneNames": []})
+        enable = client.post("/api/auto/enable")
+        assert enable.status_code == 400
+        assert "Check at least two scenes" in enable.json()["detail"]
+        assert "Scene buttons still switch OBS" in enable.json()["detail"]
+
+        switched = client.post("/api/obs/scene/program", json={"sceneName": "Lyrics"})
+        assert switched.status_code == 200
+        assert switched.json()["programScene"] == "Lyrics"
+
+        page = client.get("/").text
+        assert "Check at least two scenes to include in the automatic cycle" in page
+        assert "These checkboxes do not switch OBS" in page
