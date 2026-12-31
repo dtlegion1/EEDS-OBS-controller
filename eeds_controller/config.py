@@ -7,7 +7,9 @@ read from %APPDATA% when present, then overlaid by .env and saved Settings.
 from __future__ import annotations
 
 import json
+import logging
 import os
+import shutil
 import sys
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -16,9 +18,15 @@ from typing import Any
 
 from dotenv import load_dotenv
 
+logger = logging.getLogger("eeds.config")
+
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT_DIR / "data"
 RUNTIME_CONFIG_PATH = Path(os.environ["EEDS_RUNTIME_CONFIG"]) if os.environ.get("EEDS_RUNTIME_CONFIG") else DATA_DIR / "controller.json"
+
+PRESET_MIN = 1
+PRESET_MAX = 9  # VISCA preset slots currently exposed by this app
+PRESET_LABELS_VERSION = 2
 
 DEFAULT_PRESET_LABELS = {
     "1": "Pulpit",
@@ -32,8 +40,134 @@ DEFAULT_PRESET_LABELS = {
     "9": "Pastor Close",
 }
 
+# Known church PTZ mounts. Used only as a display hint when Settings has no role.
+CAMERA_ROLES_BY_IP = {
+    "192.168.1.152": "Back",
+    "192.168.1.123": "Side",
+    "192.168.1.253": "Front",
+}
+
 def rtsp_url_for(ip: str) -> str:
     return f"rtsp://{ip}:554/live/av0"
+
+
+def camera_is_ptz(camera: dict[str, Any]) -> bool:
+    kind = camera.get("kind")
+    if kind == "fixed":
+        return False
+    if kind == "ptz":
+        return True
+    return bool(str(camera.get("ip") or "").strip())
+
+
+def role_for_camera(camera: dict[str, Any]) -> str:
+    explicit = str(camera.get("role") or "").strip()
+    if explicit:
+        return explicit
+    return CAMERA_ROLES_BY_IP.get(str(camera.get("ip") or "").strip(), "")
+
+
+def looks_like_shared_preset_map(value: Any) -> bool:
+    """True when a dict is keyed by preset number rather than camera id."""
+    if not isinstance(value, dict) or not value:
+        return False
+    return all(str(key).isdigit() for key in value)
+
+
+def clean_preset_labels(raw: Any, fallback: dict[str, str] | None = None) -> dict[str, str]:
+    """Return labels for every supported preset slot."""
+    fallback = fallback or DEFAULT_PRESET_LABELS
+    source = raw if isinstance(raw, dict) else {}
+    labels: dict[str, str] = {}
+    for number in range(PRESET_MIN, PRESET_MAX + 1):
+        key = str(number)
+        value = source.get(key, source.get(number))
+        text = str(value).strip() if value is not None else ""
+        if not text:
+            text = str(fallback.get(key) or f"Preset {number}")
+        labels[key] = text
+    return labels
+
+
+def preset_labels_for_camera(
+    camera: dict[str, Any],
+    store: dict[str, Any] | None = None,
+    shared: dict[str, Any] | None = None,
+) -> dict[str, str]:
+    camera_id = str(camera.get("id") or "")
+    store = store if isinstance(store, dict) else {}
+    existing = camera.get("presetLabels") or camera.get("presets")
+    if isinstance(existing, dict) and existing:
+        return clean_preset_labels(existing)
+    # Legacy files stored one shared list. Prefer that over leftover default store entries.
+    if looks_like_shared_preset_map(shared):
+        return clean_preset_labels(shared)
+    stored = store.get(camera_id)
+    if isinstance(stored, dict) and stored:
+        return clean_preset_labels(stored)
+    return clean_preset_labels(DEFAULT_PRESET_LABELS)
+
+
+def sync_preset_label_store(config: dict[str, Any]) -> dict[str, Any]:
+    """Keep cameras[].presetLabels and presetLabelsByCamera in lockstep."""
+    cameras = config.get("cameras") or []
+    store_in = config.get("presetLabelsByCamera") if isinstance(config.get("presetLabelsByCamera"), dict) else {}
+    shared = config.get("presetLabels") if looks_like_shared_preset_map(config.get("presetLabels")) else None
+    store_out: dict[str, dict[str, str]] = {}
+    for camera in cameras:
+        if not isinstance(camera, dict):
+            continue
+        camera_id = str(camera.get("id") or "").strip()
+        if not camera_id:
+            continue
+        if not camera_is_ptz(camera):
+            camera["presetLabels"] = {}
+            continue
+        labels = preset_labels_for_camera(camera, store_in, shared)
+        camera["presetLabels"] = labels
+        store_out[camera_id] = dict(labels)
+        role = role_for_camera(camera)
+        if role:
+            camera["role"] = role
+    config["cameras"] = cameras
+    config["presetLabelsByCamera"] = store_out
+    config["presetLabelsVersion"] = PRESET_LABELS_VERSION
+    config.pop("presetLabels", None)
+    return config
+
+
+def preset_store_needs_migration(saved: dict[str, Any]) -> bool:
+    if not isinstance(saved, dict):
+        return False
+    if saved.get("presetLabelsVersion") != PRESET_LABELS_VERSION:
+        return True
+    if not isinstance(saved.get("presetLabelsByCamera"), dict):
+        return True
+    if looks_like_shared_preset_map(saved.get("presetLabels")):
+        return True
+    cameras = saved.get("cameras") or []
+    store = saved.get("presetLabelsByCamera") or {}
+    for camera in cameras:
+        if not isinstance(camera, dict) or not camera_is_ptz(camera):
+            continue
+        camera_id = str(camera.get("id") or "")
+        labels = camera.get("presetLabels")
+        if not isinstance(labels, dict) or not labels:
+            return True
+        if camera_id and camera_id not in store:
+            return True
+    return False
+
+
+def backup_runtime_config(path: Path) -> Path | None:
+    """Copy the pre-migration data file to <name>.bak without overwriting an older backup."""
+    if not path.is_file():
+        return None
+    backup = path.with_name(path.name + ".bak")
+    if backup.exists():
+        return backup
+    shutil.copy2(path, backup)
+    return backup
 
 
 def _ptz_camera(camera_id: str, name: str, ip: str, scene: str) -> dict[str, Any]:
@@ -95,7 +229,7 @@ COLOR_RANGES = {
 
 
 def default_runtime_config() -> dict[str, Any]:
-    return {
+    config = {
         "obsHost": "127.0.0.1",
         "obsPort": 4455,
         "obsPasswordOverride": False,
@@ -109,7 +243,10 @@ def default_runtime_config() -> dict[str, Any]:
         },
         "previewIntervalMs": 1500,
         "viscaFraming": "sony",
+        "presetLabelsByCamera": {},
+        "presetLabelsVersion": PRESET_LABELS_VERSION,
     }
+    return sync_preset_label_store(config)
 
 
 def windows_obs_websocket_config_path(
@@ -199,18 +336,24 @@ class Settings:
             "previewIntervalMs": self.runtime.get("previewIntervalMs", 1500),
             "viscaFraming": self.runtime.get("viscaFraming", "sony"),
             "colorPresets": self.runtime.get("colorPresets", {}),
+            "presetCount": PRESET_MAX,
+            "presetLabelsByCamera": self.runtime.get("presetLabelsByCamera", {}),
         }
 
 
 def load_runtime_config(path: Path = RUNTIME_CONFIG_PATH) -> dict[str, Any]:
     config = default_runtime_config()
+    saved: dict[str, Any] = {}
     if path.is_file():
         try:
-            saved = json.loads(path.read_text(encoding="utf-8"))
+            loaded = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
-            saved = {}
-        if isinstance(saved, dict):
+            loaded = {}
+        if isinstance(loaded, dict):
+            saved = loaded
             config.update({k: v for k, v in saved.items() if k != "obsPassword"})
+            if not isinstance(saved.get("presetLabelsByCamera"), dict):
+                config["presetLabelsByCamera"] = {}
             if isinstance(saved.get("cameras"), list) and saved["cameras"]:
                 config["cameras"] = saved["cameras"]
                 known = {camera.get("id") for camera in config["cameras"]}
@@ -229,6 +372,14 @@ def load_runtime_config(path: Path = RUNTIME_CONFIG_PATH) -> dict[str, Any]:
                         for name in saved["autoDirector"]["sceneNames"]
                     ]
                 config["autoDirector"] = merged
+    sync_preset_label_store(config)
+    if saved and preset_store_needs_migration(saved):
+        backup = backup_runtime_config(path)
+        save_runtime_config(config, path)
+        logger.info(
+            "Migrated PTZ preset names to per-camera storage%s",
+            f"; backup at {backup}" if backup else "",
+        )
     return config
 
 
@@ -239,6 +390,7 @@ def save_runtime_config(config: dict[str, Any], path: Path = RUNTIME_CONFIG_PATH
     auto = dict(to_store.get("autoDirector") or {})
     auto["enabled"] = False
     to_store["autoDirector"] = auto
+    sync_preset_label_store(to_store)
     path.write_text(json.dumps(to_store, indent=2), encoding="utf-8")
 
 

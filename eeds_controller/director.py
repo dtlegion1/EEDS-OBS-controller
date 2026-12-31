@@ -11,10 +11,17 @@ from typing import Any
 
 from eeds_controller.auto_director import AutoDirector
 from eeds_controller.config import (
+    PRESET_MAX,
+    PRESET_MIN,
     Settings,
+    camera_is_ptz,
+    clean_preset_labels,
     load_settings,
+    preset_labels_for_camera,
+    role_for_camera,
     rtsp_url_for,
     save_runtime_config,
+    sync_preset_label_store,
 )
 from eeds_controller.demo_obs import DemoObsClient
 from eeds_controller.mock_visca import MockVisca
@@ -69,10 +76,19 @@ class Director:
         kind = camera.get("kind") or ("ptz" if camera.get("ip") else "fixed")
         ip = str(camera.get("ip") or "").strip()
         scene = camera.get("obsScene") or camera.get("obsSource") or camera.get("name") or f"Camera {index}"
+        camera_id = camera.get("id") or f"cam{index}"
+        is_ptz = kind == "ptz" or (kind != "fixed" and bool(ip))
+        store = self.settings.runtime.get("presetLabelsByCamera") or {}
+        labels = {}
+        if is_ptz:
+            labels = preset_labels_for_camera(
+                {**camera, "id": camera_id, "kind": "ptz", "ip": ip},
+                store,
+            )
         normalized = {
-            "id": camera.get("id") or f"cam{index}",
+            "id": camera_id,
             "name": camera.get("name") or f"Camera {index}",
-            "kind": "ptz" if kind == "ptz" else "fixed",
+            "kind": "ptz" if is_ptz else "fixed",
             "ip": ip,
             "rtspUrl": camera.get("rtspUrl") or (rtsp_url_for(ip) if ip else ""),
             "viscaId": int(camera.get("viscaId") or 1),
@@ -81,7 +97,8 @@ class Director:
             "httpPort": int(camera.get("httpPort") or 80),
             "obsScene": scene,
             "obsSource": camera.get("obsSource") or scene,
-            "presetLabels": camera.get("presetLabels") or camera.get("presets") or {},
+            "role": role_for_camera({**camera, "ip": ip}) if is_ptz else "",
+            "presetLabels": labels,
         }
         return normalized
 
@@ -162,6 +179,8 @@ class Director:
             "selectedCameraId": self.selected_camera_id,
             "autoDirector": self.auto.snapshot(),
             "settings": self.settings.public_dict(),
+            "presetCount": PRESET_MAX,
+            "presetLabelsByCamera": deepcopy(self.settings.runtime.get("presetLabelsByCamera") or {}),
             "demo": self.demo,
         }
 
@@ -349,21 +368,46 @@ class Director:
         return await self.send_ptz(camera_id, packet, hold_seconds=HOME_MOVE_SECONDS)
 
     def update_cameras(self, cameras: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        cleaned = [self._normalize_camera(camera, index) for index, camera in enumerate(cameras, start=1)]
+        previous = {
+            camera.get("id"): camera
+            for camera in (self.settings.runtime.get("cameras") or [])
+            if camera.get("id")
+        }
+        merged: list[dict[str, Any]] = []
+        for index, camera in enumerate(cameras, start=1):
+            incoming = dict(camera)
+            camera_id = incoming.get("id")
+            prior = previous.get(camera_id) or {}
+            incoming_labels = incoming.get("presetLabels")
+            if (not isinstance(incoming_labels, dict) or not incoming_labels) and prior.get("presetLabels"):
+                incoming["presetLabels"] = prior.get("presetLabels")
+            merged.append(incoming)
+        cleaned = [self._normalize_camera(camera, index) for index, camera in enumerate(merged, start=1)]
         cleaned = [camera for camera in cleaned if camera["name"]]
         self.settings.runtime["cameras"] = cleaned
+        sync_preset_label_store(self.settings.runtime)
         save_runtime_config(self.settings.runtime)
         if cleaned and self.selected_camera_id not in {camera["id"] for camera in cleaned}:
             self.selected_camera_id = cleaned[0]["id"]
         return self.cameras
 
     def rename_preset(self, camera_id: str, number: int, label: str) -> dict[str, Any]:
+        if not PRESET_MIN <= int(number) <= PRESET_MAX:
+            raise ValueError(f"Preset number must be between {PRESET_MIN} and {PRESET_MAX}")
         cameras = self.settings.runtime.get("cameras") or []
         for camera in cameras:
             if camera.get("id") == camera_id:
-                labels = dict(camera.get("presetLabels") or {})
+                if not camera_is_ptz(camera) and camera.get("kind") != "ptz":
+                    raise KeyError(f"Unknown camera {camera_id}")
+                labels = clean_preset_labels(
+                    camera.get("presetLabels")
+                    or (self.settings.runtime.get("presetLabelsByCamera") or {}).get(camera_id)
+                )
                 labels[str(number)] = label.strip() or f"Preset {number}"
                 camera["presetLabels"] = labels
+                store = dict(self.settings.runtime.get("presetLabelsByCamera") or {})
+                store[camera_id] = dict(labels)
+                self.settings.runtime["presetLabelsByCamera"] = store
                 save_runtime_config(self.settings.runtime)
                 return self.camera_by_id(camera_id)
         raise KeyError(f"Unknown camera {camera_id}")

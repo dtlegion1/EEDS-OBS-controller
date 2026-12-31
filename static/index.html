@@ -63,11 +63,16 @@
           <button data-focus="near" class="hold-focus" type="button">Focus Near</button>
           <button data-focus="far" class="hold-focus" type="button">Focus Far</button>
         </div>
-        <div>
+        <div class="preset-panel" id="preset-panel">
           <div class="panel-head tight">
-            <h3>Presets</h3>
+            <div class="preset-heading">
+              <h3 id="preset-heading">Presets</h3>
+              <span class="badge camera-badge" id="preset-camera-badge">PTZ</span>
+            </div>
             <label class="switch"><input type="checkbox" id="preset-save-mode" /><span>Save mode</span></label>
           </div>
+          <div id="preset-camera-switch" class="preset-camera-switch" role="tablist" aria-label="Preset camera"></div>
+          <p class="hint" id="preset-camera-hint">Names and recall/save apply only to the camera shown here.</p>
           <div id="preset-grid" class="preset-grid"></div>
           <label class="slider-row">Rename selected preset
             <input id="preset-label" type="text" maxlength="24" placeholder="Preset name" />

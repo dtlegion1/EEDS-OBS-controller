@@ -11,8 +11,13 @@ os.environ["EEDS_RUNTIME_CONFIG"] = str(Path(__file__).resolve().parent / "_runt
 @pytest.fixture(autouse=True)
 def _clean_runtime():
     path = Path(os.environ["EEDS_RUNTIME_CONFIG"])
+    backup = path.with_name(path.name + ".bak")
     if path.exists():
         path.unlink()
+    if backup.exists():
+        backup.unlink()
     yield
     if path.exists():
         path.unlink()
+    if backup.exists():
+        backup.unlink()
