@@ -11,11 +11,11 @@ OBS remains in charge of streaming, recording, audio, and filters. This app is t
 - **FoMaKo PTZ cameras** over VISCA-over-IP UDP 52381, with TCP 5678 and HTTP fallback
   - PTZ 1 `192.168.1.152`, PTZ 2 `192.168.1.123`, PTZ 3 `192.168.1.253`
   - RTSP reference URL `rtsp://<ip>:554/live/av0`
-  - Touch joystick, speed, zoom, focus, home, and named presets
+  - Touch joystick, speed, zoom, focus, home, and named presets stored separately for each PTZ camera
 - **Fixed cameras** such as Back cam, Drum cam, and Floor cam: preview and Take only
 - **Auto Director**, off by default. Check at least two camera shots, set min/max shot times, and it will not cut to a PTZ camera while that camera is moving. A manual take pauses it until Resume. A speaker-detection hook is ready for later.
 
-Camera names, IPs, and OBS scene mapping are stored in `data/controller.json` and can be edited in Settings.
+Camera names, IPs, OBS scene mapping, and per-camera PTZ preset names are stored in `data/controller.json` and can be edited in Settings. On first start after this change, shared preset names are copied onto each PTZ camera and the previous file is saved as `data/controller.json.bak`.
 
 ## Secrets
 
@@ -70,7 +70,7 @@ pip install -r requirements.txt
 pytest
 ```
 
-The suite covers OBS WebSocket v5 authentication and framing, the VISCA-over-IP command builder, mock VISCA, the config loader, camera takes, and Auto Director pause and moving-camera rules.
+The suite covers OBS WebSocket v5 authentication and framing, the VISCA-over-IP command builder, mock VISCA, the config loader, per-camera PTZ preset names and migration, camera takes, and Auto Director pause and moving-camera rules.
 
 ## Project layout
 

@@ -3,6 +3,7 @@ from pathlib import Path
 
 from eeds_controller.config import (
     DEFAULT_CAMERAS,
+    load_runtime_config,
     load_settings,
     read_obs_websocket_plugin_config,
     windows_obs_websocket_config_path,
@@ -77,3 +78,16 @@ def test_missing_plugin_config_is_safe(tmp_path: Path):
     result = read_obs_websocket_plugin_config(tmp_path / "missing.json")
     assert result["found"] is False
     assert result["password"] is None
+
+
+def test_default_preset_labels_are_copied_per_camera(tmp_path: Path):
+    config = load_runtime_config(tmp_path / "missing.json")
+    store = config["presetLabelsByCamera"]
+    assert store["ptz1"] is not store["ptz2"]
+    store["ptz1"]["1"] = "Changed"
+    assert store["ptz2"]["1"] != "Changed"
+    cameras = {camera["id"]: camera for camera in config["cameras"]}
+    assert cameras["ptz1"]["role"] == "Back"
+    assert cameras["ptz2"]["role"] == "Side"
+    assert cameras["ptz3"]["role"] == "Front"
+    assert cameras["drum"]["presetLabels"] == {}

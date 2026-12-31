@@ -2,6 +2,7 @@ const state = {
   data: null,
   selectedCameraId: null,
   selectedPreset: 1,
+  presetEditorKey: "",
   cycleShots: [],
   cycleReady: false,
   cycleSignature: "",
@@ -74,7 +75,7 @@ function renderDirector(data) {
   $("auto-min").value = auto.minSeconds || 12;
   $("auto-max").value = auto.maxSeconds || 28;
   const selected = new Set(state.cycleShots.map(shotKey));
-  const signature = data.cameras.map((cam) => cam.id).join(",") + "|" + state.cycleShots.map(shotKey).sort().join(",");
+  const signature = data.cameras.map((cam) => `${cam.id}:${JSON.stringify(cam.presetLabels || {})}`).join(",") + "|" + state.cycleShots.map(shotKey).sort().join(",");
   if (signature !== state.cycleSignature) {
     state.cycleSignature = signature;
     $("cycle-list").innerHTML = data.cameras.map((cam) => {
@@ -125,6 +126,33 @@ function currentCamera() {
   return (state.data?.cameras || []).find((cam) => cam.id === state.selectedCameraId);
 }
 
+function cameraAccentClass(cameraId) {
+  if (cameraId === "ptz1" || cameraId === "ptz2" || cameraId === "ptz3") return `cam-${cameraId}`;
+  return "cam-other";
+}
+
+function cameraDisplayName(cam) {
+  if (!cam) return "PTZ";
+  return cam.role ? `${cam.name} (${cam.role})` : cam.name;
+}
+
+function presetCount() {
+  return Number(state.data?.presetCount || state.data?.settings?.presetCount || 9);
+}
+
+function labelsForCamera(cam) {
+  if (!cam) return {};
+  const store = state.data?.presetLabelsByCamera || state.data?.settings?.presetLabelsByCamera || {};
+  if (cam.presetLabels && Object.keys(cam.presetLabels).length) return cam.presetLabels;
+  return store[cam.id] || {};
+}
+
+function selectCamera(cameraId) {
+  state.selectedCameraId = cameraId;
+  api("/api/ptz/select", { method: "POST", body: JSON.stringify({ cameraId }) }).catch(() => {});
+  if (state.data) renderPtz(state.data);
+}
+
 function renderPtz(data) {
   const cam = currentCamera();
   const panel = $("ptz-panel");
@@ -133,14 +161,35 @@ function renderPtz(data) {
     return;
   }
   panel.hidden = false;
-  $("ptz-title").textContent = `${cam.name} controls`;
+  $("ptz-title").textContent = `${cameraDisplayName(cam)} controls`;
   $("ptz-moving").textContent = cam.moving ? "Moving — director will not cut to this camera yet" : "";
-  const labels = cam.presetLabels || {};
-  const saveMode = $("preset-save-mode").checked;
-  $("preset-grid").innerHTML = Array.from({ length: 9 }, (_, i) => {
-    const n = i + 1;
-    return `<button data-preset="${n}" type="button"><strong>${n}</strong><small>${escapeHtml(labels[String(n)] || `Preset ${n}`)}</small>${saveMode ? "<small>SAVE</small>" : ""}</button>`;
+
+  const presetPanel = $("preset-panel");
+  presetPanel.className = `preset-panel ${cameraAccentClass(cam.id)}`;
+  $("preset-heading").textContent = `Presets — ${cameraDisplayName(cam)}`;
+  $("preset-camera-badge").textContent = cam.role ? `${cam.name} · ${cam.role}` : cam.name;
+  $("preset-camera-hint").textContent = `These names belong only to ${cameraDisplayName(cam)}. Recall and save stay on this camera.`;
+
+  const ptzCameras = (data.cameras || []).filter((item) => item.kind === "ptz");
+  $("preset-camera-switch").innerHTML = ptzCameras.map((item) => {
+    const active = item.id === cam.id ? "active" : "";
+    return `<button class="${active}" type="button" role="tab" aria-selected="${item.id === cam.id ? "true" : "false"}" data-preset-camera="${escapeHtml(item.id)}">${escapeHtml(cameraDisplayName(item))}</button>`;
   }).join("");
+
+  const labels = labelsForCamera(cam);
+  const saveMode = $("preset-save-mode").checked;
+  const count = presetCount();
+  $("preset-grid").innerHTML = Array.from({ length: count }, (_, i) => {
+    const n = i + 1;
+    const selected = n === state.selectedPreset ? "selected" : "";
+    return `<button class="${selected}" data-preset="${n}" type="button"><strong>${n}</strong><small>${escapeHtml(labels[String(n)] || `Preset ${n}`)}</small>${saveMode ? "<small>SAVE</small>" : ""}</button>`;
+  }).join("");
+
+  const editorKey = `${cam.id}:${state.selectedPreset}`;
+  if (state.presetEditorKey !== editorKey) {
+    $("preset-label").value = labels[String(state.selectedPreset)] || "";
+    state.presetEditorKey = editorKey;
+  }
 }
 
 async function sendPtz(path, body) {
@@ -224,9 +273,7 @@ function bindUi() {
     const take = event.target.closest("[data-take]");
     const card = event.target.closest("[data-camera]");
     if (card) {
-      state.selectedCameraId = card.dataset.camera;
-      api("/api/ptz/select", { method: "POST", body: JSON.stringify({ cameraId: state.selectedCameraId }) }).catch(() => {});
-      renderPtz(state.data);
+      selectCamera(card.dataset.camera);
     }
     if (!take) return;
     api("/api/cameras/take", { method: "POST", body: JSON.stringify({ cameraId: take.dataset.take }) }).catch((e) => toast(e.message));
@@ -295,22 +342,44 @@ function bindUi() {
   }, () => sendPtz("/api/ptz/focus", { cameraId: state.selectedCameraId, action: "stop", speed: 0 }));
   $("btn-af").onclick = () => sendPtz("/api/ptz/focus", { cameraId: state.selectedCameraId, action: "auto" });
   $("btn-home").onclick = () => sendPtz("/api/ptz/home", { cameraId: state.selectedCameraId });
+  $("preset-camera-switch").onclick = (event) => {
+    const button = event.target.closest("[data-preset-camera]");
+    if (!button) return;
+    selectCamera(button.getAttribute("data-preset-camera"));
+  };
   $("preset-grid").onclick = (event) => {
     const button = event.target.closest("[data-preset]");
     if (!button) return;
+    const cam = currentCamera();
+    if (!cam || cam.kind !== "ptz") return;
     state.selectedPreset = Number(button.dataset.preset);
     const action = $("preset-save-mode").checked ? "save" : "recall";
-    sendPtz("/api/ptz/preset", { cameraId: state.selectedCameraId, action, number: state.selectedPreset });
-    $("ptz-status").textContent = `${action === "save" ? "Saved" : "Recalled"} preset ${state.selectedPreset}`;
+    sendPtz("/api/ptz/preset", { cameraId: cam.id, action, number: state.selectedPreset });
+    const labels = labelsForCamera(cam);
+    const name = labels[String(state.selectedPreset)] || `Preset ${state.selectedPreset}`;
+    $("ptz-status").textContent = `${action === "save" ? "Saved" : "Recalled"} ${name} on ${cameraDisplayName(cam)}`;
+    renderPtz(state.data);
   };
   $("preset-save-mode").onchange = () => renderPtz(state.data);
   $("btn-rename-preset").onclick = async () => {
+    const cam = currentCamera();
+    if (!cam || cam.kind !== "ptz") return;
     try {
-      await api("/api/ptz/preset/label", {
+      const updated = await api("/api/ptz/preset/label", {
         method: "POST",
-        body: JSON.stringify({ cameraId: state.selectedCameraId, number: state.selectedPreset, label: $("preset-label").value }),
+        body: JSON.stringify({ cameraId: cam.id, number: state.selectedPreset, label: $("preset-label").value }),
       });
-      toast("Preset name saved");
+      if (state.data) {
+        state.data.cameras = state.data.cameras.map((item) => item.id === updated.id ? { ...item, ...updated } : item);
+        state.data.presetLabelsByCamera = {
+          ...(state.data.presetLabelsByCamera || {}),
+          [updated.id]: updated.presetLabels || {},
+        };
+        state.presetEditorKey = "";
+        renderPtz(state.data);
+        renderDirector(state.data);
+      }
+      toast(`Saved preset name for ${cameraDisplayName(cam)}`);
     } catch (err) { toast(err.message); }
   };
 

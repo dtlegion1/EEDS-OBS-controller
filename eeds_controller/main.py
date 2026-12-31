@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from eeds_controller.config import PRESET_MAX, PRESET_MIN
 from eeds_controller.director import Director
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -46,7 +47,7 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 class TakeBody(BaseModel):
     cameraId: str
-    preset: int | None = Field(default=None, ge=1, le=9)
+    preset: int | None = Field(default=None, ge=PRESET_MIN, le=PRESET_MAX)
 
 
 class PtzMoveBody(BaseModel):
@@ -71,7 +72,7 @@ class PtzFocusBody(BaseModel):
 class PtzPresetBody(BaseModel):
     cameraId: str
     action: str
-    number: int = Field(ge=1, le=9)
+    number: int = Field(ge=PRESET_MIN, le=PRESET_MAX)
 
 
 class PtzHomeBody(BaseModel):
@@ -80,7 +81,7 @@ class PtzHomeBody(BaseModel):
 
 class PresetLabelBody(BaseModel):
     cameraId: str
-    number: int = Field(ge=1, le=9)
+    number: int = Field(ge=PRESET_MIN, le=PRESET_MAX)
     label: str
 
 
@@ -213,9 +214,13 @@ async def ptz_preset(body: PtzPresetBody) -> dict[str, Any]:
 @app.post("/api/ptz/preset/label")
 async def ptz_preset_label(body: PresetLabelBody) -> dict[str, Any]:
     try:
-        return director.rename_preset(body.cameraId, body.number, body.label)
+        camera = director.rename_preset(body.cameraId, body.number, body.label)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await director.broadcast()
+    return camera
 
 
 @app.post("/api/ptz/home")

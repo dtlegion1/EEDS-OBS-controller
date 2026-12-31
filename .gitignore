@@ -13,8 +13,11 @@ htmlcov/
 # Secrets and local runtime
 .env
 data/controller.json
+data/controller.json.bak
 tests/_runtime.json
+tests/_runtime.json.bak
 data/*.log
+data/*.bak
 
 # OS / editor
 Thumbs.db
